@@ -1,0 +1,15 @@
+pandas
+openpyxl
+schedule
+apscheduler
+edge-tts
+pyttsx3
+pyqt6
+playsound==1.2.2
+vosk
+pydub
+faster-whisper
+sounddevice
+pyserial
+opencv-python
+numpy
