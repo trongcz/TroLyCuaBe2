@@ -6,6 +6,7 @@ from vosk import Model, KaldiRecognizer
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
+stt_queue = queue.Queue()
 
 class STTService(QObject):
     result_signal = pyqtSignal(str)   # 🔥 signal gửi text về UI
@@ -55,7 +56,7 @@ class STTService(QObject):
 
                             if text:
                                 print("🧠", text)
-
+                                stt_queue.put(text)   # 🔥 đẩy vào hàng đợi
                                 # 🔥 gửi về UI (thread-safe)
                                 self.result_signal.emit(text)
 

@@ -1,5 +1,7 @@
 import os
 import sounddevice as sd
+import pandas as pd
+from datetime import datetime
 
 from PyQt6.QtWidgets import (
     QWidget, QLabel, QPushButton,
@@ -12,7 +14,9 @@ from PyQt6.QtCore import QTimer
 from modules.tts import speak
 from modules.camera import CameraService
 from modules.stt import STTService
+from modules.stt import stt_queue
 from modules.excel_reader import load_excel_table
+from modules.scheduler import Scheduler
 
 import cv2
 
@@ -20,7 +24,17 @@ import cv2
 class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
+        #  Tạo timer đọc stt_queue mỗi 100ms
+        self.stt_timer = QTimer()
+        self.stt_timer.timeout.connect(self.read_stt_queue)
+        self.stt_timer.start(100)   # 100ms đọc 1 lần
 
+        self.scheduler = Scheduler("data/TKB.xlsx")
+        self.schedule_timer = QTimer()
+        self.schedule_timer.timeout.connect(self.check_schedule)
+        self.schedule_timer.start(1000)  # mỗi 1s
+
+        # đặt Tên cửa sổ, đặt kích thước cửa sổ
         self.setWindowTitle("AI Assistant")
         self.resize(1000, 700)
 
@@ -30,7 +44,6 @@ class MainWindow(QWidget):
         self.camera = CameraService()
 
         self.stt = STTService("model/vosk-model-small-vn-0.4")
-
         # 🔥 connect signal
         self.stt.result_signal.connect(self.on_stt_result)
 
@@ -68,6 +81,7 @@ class MainWindow(QWidget):
         right_layout.addWidget(self.table)
 
         # ===== TOP =====
+        # QHBoxLayout() xếp hàng ngang từ trái sang phải
         top_layout = QHBoxLayout()
         top_layout.addLayout(cam_layout)
         top_layout.addLayout(right_layout)
@@ -103,6 +117,7 @@ class MainWindow(QWidget):
         input_layout.addWidget(self.btn_chat)
 
         # ===== MAIN =====
+        # QHBoxLayout() xếp hàng dọc từ trên xuống dưới
         main_layout = QVBoxLayout()
         main_layout.addLayout(top_layout)
         main_layout.addLayout(log_layout)
@@ -114,6 +129,7 @@ class MainWindow(QWidget):
         self.timer = QTimer()
         self.timer.timeout.connect(self.update_frame)
 
+    #############################################
     # ===== LOAD MIC =====
     def load_mics(self):
         self.mic_selector.clear()
@@ -146,7 +162,7 @@ class MainWindow(QWidget):
 
     # ================= EXCEL =================
     def load_excel(self):
-        df = load_excel_table("schedule.xlsx")
+        df = load_excel_table("data/TKB.xlsx")
 
         if df is None:
             self.table.setRowCount(3)
@@ -157,10 +173,24 @@ class MainWindow(QWidget):
         self.table.setRowCount(len(df))
         self.table.setColumnCount(len(df.columns))
         self.table.setHorizontalHeaderLabels(df.columns.tolist())
+        self.table.setColumnWidth(0, 20)
+        self.table.setColumnWidth(1, 60)
+        self.table.setColumnWidth(2, 120)
+        self.table.setColumnWidth(3, 60)
+        self.table.setColumnWidth(4, 120)
+        self.table.setColumnWidth(5, 40)
+        self.table.setColumnWidth(6, 120)
 
         for i in range(len(df)):
             for j in range(len(df.columns)):
-                self.table.setItem(i, j, QTableWidgetItem(str(df.iloc[i, j])))
+                val = df.iloc[i, j]
+                # 👉 xử lý NaN
+                if pd.isna(val):
+                    text = ""
+                else:
+                    text = str(val)
+                item = QTableWidgetItem(text)
+                self.table.setItem(i, j, item)
 
     # ================= CHAT =================
     def handle_chat(self):
@@ -180,7 +210,7 @@ class MainWindow(QWidget):
 
     def on_stt_result(self, text):
         self.log_ai(f"🧠 {text}")
-        
+
     def on_stt_partial(self, text):
         self.log_ai(f"~ {text}")    
 
@@ -237,3 +267,34 @@ class MainWindow(QWidget):
             print("Lỗi khi đóng:", e)
 
         event.accept()
+    def read_stt_queue(self):
+        from modules.stt import stt_queue
+
+        while not stt_queue.empty():
+            text = stt_queue.get()
+            self.log_ai(f"🧠 Q {text}")
+    def check_schedule(self):
+        tasks = self.scheduler.check()
+        now = datetime.now()
+        mapping = {
+            0: "Thứ hai",
+            1: "Thứ ba",
+            2: "Thứ tư",
+            3: "Thứ năm",
+            4: "Thứ sáu",
+            5: "Thứ bảy",
+            6: "Chủ nhật"
+        }
+        day = mapping[now.weekday()]
+
+        for t in tasks:
+            msg = f"Bây giờ là {now.hour} giờ {now.minute} phút, "
+            msg += f"{day}, "
+            msg += f"đã đến giờ {t['task']}"
+            if pd.isna(t['note']) or t['note'] == "" or t['note'] == "nan":
+                msg += f""
+            else:    
+                msg += f" - {t['note']}"
+            self.log_ai(msg)
+            if self.tts_enabled:
+                speak(msg)
